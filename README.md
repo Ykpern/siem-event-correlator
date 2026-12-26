@@ -8,20 +8,26 @@ A security event stream often contains isolated records that are not useful unti
 
 The correlation rules group authentication records by account and check their sequence within a time window. The independent triage module sorts per-account timelines, links repeated failures to a later synthetic admin-login event and records evidence count and interval, without claiming a real compromise.
 
+### Evidence-preserving incident triage
+
+The defensive triage branch records synthetic account-level incident candidates and evidence; it does not classify a real compromise.
+
 ```mermaid
 flowchart TD
-    A["Timestamped account events"]
-    B["Correlate candidate incidents"]
-    C["Build evidence triage records"]
-    D["Incident review queue"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Synthetic account event stream"] --> B["Group and order by account and time"]
+    B --> C{"Next event?"}
+    C -->|No| K["Rank incident evidence counts"]
+    C -->|Yes| D["Retain recent failure times"]
+    D --> E{"Event is failed login?"}
+    E -->|Yes| F["Append failure evidence"]
+    F --> C
+    E -->|No| G{"Admin-login event with at least three recent failures?"}
+    G -->|No| C
+    G -->|Yes| H["Record candidate and evidence interval"]
+    H --> I["Clear consumed failure evidence"]
+    I --> C
+    K --> L["Incident and reviewed-account summary"]
 ```
-
-The two branches use the same input. `incident_triage.py` contributes its own findings to the report assembled by `incident_pipeline.py`, so the results can be inspected side by side.
 
 ## Getting started
 
