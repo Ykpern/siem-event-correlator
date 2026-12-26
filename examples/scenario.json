@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "time": 1,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 2,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 3,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 4,
+      "user": "a",
+      "type": "admin_login"
+    },
+    {
+      "time": 5,
+      "user": "b",
+      "type": "admin_login"
+    }
+  ]
+}
