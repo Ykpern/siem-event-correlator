@@ -1,128 +1,176 @@
 # SIEM Event Correlator
 
-Correlate synthetic security events across sources and produce incident candidates.
+[![Tests](https://github.com/Ykpern/siem-event-correlator/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/siem-event-correlator/actions/workflows/tests.yml)
 
-## Overview
+A security event stream often contains isolated records that are not useful until they are grouped into an incident candidate. This prototype demonstrates how transparent correlation rules can preserve evidence.
 
-- Normalize event timestamps and identities
-- Correlation over a sliding window
-- Structured incident severity
+## How it works
 
-## Architecture
+The correlation rules group authentication records by account and check their sequence within a time window. The independent triage module sorts per-account timelines, links repeated failures to a later synthetic admin-login event and records evidence count and interval, without claiming a real compromise.
 
-A deterministic correlation engine groups failure and access events by user and checks a time-window rule.
+```mermaid
+flowchart TD
+    A["Timestamped account events"]
+    B["Correlate candidate incidents"]
+    C["Build evidence triage records"]
+    D["Incident review queue"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
+```
 
-The project is an independent, locally runnable engineering prototype. Its core logic is deliberately separated from the command-line demonstration to make it reusable from other Python code.
+The two branches use the same input. `incident_triage.py` contributes its own findings to the report assembled by `incident_pipeline.py`, so the results can be inspected side by side.
 
 ## Getting started
 
-Requires Python 3.10+; uses the Python standard library unless otherwise noted. From the repository root:
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python correlation_rules.py
+git clone https://github.com/Ykpern/siem-event-correlator.git
+cd siem-event-correlator
 ```
 
-## Project layout
-
-| File | Responsibility |
-|---|---|
-| `correlation_rules.py` | Implementation and runnable demonstration |
-| `test_correlation_rules.py` | Deterministic behavior and edge-case checks |
-| `README.md` | Documentation and usage |
-| `.github/workflows/tests.yml` | Automated validation |
-
-## Tests
-
-```sh
-python test_correlation_rules.py
-```
-
-The tests check expected behavior against known inputs and do not require access to external services.
-
-## Engineering considerations
-
-Defensive demonstration on authorized logs; no network collection or automatic mitigation.
-
-## Extensions
-
-Potential next steps include larger datasets, stronger validation, observability and integration tests appropriate for a production deployment.
-
-## Advanced workflow
-
-Correlate authentication sessions and create incident summaries by account, including severity and which events triggered the rule.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_incident_pipeline.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `incident_pipeline.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_incident_pipeline.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**Incident grouping and evidence-preserving severity escalation.** The domain-specific `incident_triage.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `correlation_rules.py` | Core domain algorithms and models |
-| `incident_pipeline.py` | Scenario orchestration and combined report |
-| `incident_triage.py` | Incident grouping and evidence-preserving severity escalation |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_correlation_rules.py`, `test_incident_pipeline.py` | Core and scenario checks |
-| `test_incident_triage.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+## Input and sample results
+
+`events` contains a numeric time, user identifier and synthetic event type.
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `events` | array (5 items; object) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "events": [
+    {
+      "time": 1,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 2,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 3,
+      "user": "a",
+      "type": "failed_login"
+    },
+    {
+      "time": 4,
+      "user": "a",
+      "type": "admin_login"
+    },
+    {
+      "time": 5,
+      "user": "b",
+      "type": "admin_login"
+    }
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `priority_accounts` | Accounts prioritized by the core analysis | `["a"]` |
+| `engineering_analysis.accounts_reviewed` | Number of distinct accounts | `2` |
+| `engineering_analysis.total_evidence` | Events included in triage evidence | `4` |
+
+The `engineering_analysis` section comes from `incident_triage.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Insert an unrelated account event and confirm which incident records actually change.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`correlation_rules.py`](correlation_rules.py) | Correlate candidate incidents. |
+| [`incident_pipeline.py`](incident_pipeline.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`incident_triage.py`](incident_triage.py) | Build evidence triage records. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+The scenario and `incident_triage.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_incident_triage.py`](test_incident_triage.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['total_evidence'], 4)
+self.assertEqual(report['incidents'][0]['user'], 'a')
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_correlation_rules.py
+python test_incident_pipeline.py
+python test_server.py
+python test_incident_triage.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+The rules are not tuned to real environments; false positives, clock synchronization and SIEM integrations would need separate work.
